@@ -3,57 +3,75 @@ const vm = require('vm');
 
 function findKey() {
     try {
-        // 1. challenge.js ෆයිල් එක කියවීම
+        console.log("📂 Reading challenge.js...");
         const code = fs.readFileSync('challenge.js', 'utf8');
 
-        // 2. Key එක define කරන පේළිය සොයා ගැනීම (Regex භාවිතා කර)
+        // 1. Key එක දාන variable එකේ නම හොයාගමු
         // Pattern: const _0x... = _0x...(0x...);
-        // මෙය සාමාන්‍යයෙන් එන්නේ ලොකු array එකට සහ shuffle එකට පසුවයි.
         const keyRegex = /const\s+(_0x[a-f0-9]+)\s*=\s*(_0x[a-f0-9]+)\((0x[a-f0-9]+)\);/;
         const match = code.match(keyRegex);
 
         if (!match) {
-            console.log("Key එක සොයා ගැනීමට නොහැක. Code structure එක වෙනස් විය හැක.");
+            console.log("❌ Key pattern not found!");
             return;
         }
 
-        const keyVariableName = match[1]; // Key එක දාන variable එකේ නම
-        const decoderFunction = match[2]; // Decode කරන function එකේ නම
-        const hexIndex = match[3];        // Key එකේ index අංකය
+        const keyVarName = match[1]; // Key එක save වෙන variable නම (උදා: _0x5e107d)
+        console.log(`🎯 Target Variable: ${keyVarName}`);
 
-        console.log(`🔍 Detected Decoder: ${decoderFunction}`);
-        console.log(`🔍 Detected Index: ${hexIndex}`);
-
-        // 3. Code එකේ උඩ කොටස (Setup part) වෙන් කර ගැනීම
-        // Key variable එක හදන පේළියට කලින් තියෙන ඔක්කොම ටික ගන්න ඕනේ.
-        const splitIndex = code.indexOf(match[0]);
-        const setupCode = code.substring(0, splitIndex);
-
-        // 4. පරිසරය (Sandbox) සකස් කිරීම
-        // Browser එකේ දුවන code එකක් නිසා window/atob වගේ දේවල් mock කරන්න ඕනේ.
+        // 2. Fake Browser Environment එකක් හදමු (Mocking)
+        // මුළු code එකම run කරන නිසා, අතරමගදී crash නොවී තියෙන්න මේවා ඕනේ.
         const sandbox = {
-            window: {},
-            document: { getElementById: () => ({ style: {} }) }, // Dummy document
-            console: console,
-            atob: (str) => Buffer.from(str, 'base64').toString('binary') // Node සඳහා atob
+            window: {
+                location: { href: "http://localhost" },
+                navigator: { userAgent: "NodeJS" }
+            },
+            document: {
+                // DOM element ඉල්ලුවම බොරු object එකක් දෙනවා
+                getElementById: () => ({ style: {}, addEventListener: () => {} }),
+                querySelector: () => ({ style: {} }),
+                createElement: () => ({ style: {} }),
+                body: { appendChild: () => {} },
+                write: () => {}
+            },
+            console: {
+                log: () => {}, // Original code එකේ logs අපිට එපා
+                error: () => {},
+                warn: () => {}
+            },
+            atob: (str) => Buffer.from(str, 'base64').toString('binary'), // Base64 fix
+            setTimeout: () => {}, 
+            setInterval: () => {},
+            fetch: () => {},
+            location: { reload: () => {} }
         };
 
-        // 5. Code එක Run කර Key එක එළියට ගැනීම
+        // 3. Code එක Run කරමු
         vm.createContext(sandbox);
-        
-        // Setup code එක run කරන්න (Array එක සහ Function එක load වීමට)
-        vm.runInContext(setupCode, sandbox);
 
-        // අදාල index එක decoder function එකට යවා ප්‍රතිඵලය ලබා ගැනීම
-        const resultScript = `result = ${decoderFunction}(${hexIndex});`;
-        vm.runInContext(resultScript, sandbox);
+        try {
+            // මුළු code එකම run කරනවා. 
+            // DOM error එකක් ආවත් අවුලක් නෑ, මොකද Key එක හැදෙන්නේ උඩ හරියේදී.
+            vm.runInContext(code, sandbox);
+        } catch (e) {
+            // Code එකේ අග හරියේදී එන DOM errors අපි ගණන් ගන්නේ නෑ.
+            // මොකද අපිට ඕන variable එක ඒ වෙනකොට හැදිලා ඉවරයි.
+        }
 
-        console.log("\n------------------------------------------------");
-        console.log(`✅ FOUND KEY: ${sandbox.result}`);
-        console.log("------------------------------------------------");
+        // 4. Sandbox එක ඇතුලේ හැදුනු Key variable එක එළියට ගමු
+        // අපි කෙලින්ම අර හොයාගත්ත variable නම (keyVarName) context එකෙන් ඉල්ලනවා.
+        const decryptedKey = vm.runInContext(keyVarName, sandbox);
+
+        if (decryptedKey) {
+            console.log("\n================================================");
+            console.log(`✅ FOUND KEY: ${decryptedKey}`);
+            console.log("================================================");
+        } else {
+            console.log("❌ Script ran, but key variable was empty.");
+        }
 
     } catch (e) {
-        console.error("Error:", e.message);
+        console.error("Critical Error:", e.message);
     }
 }
 
